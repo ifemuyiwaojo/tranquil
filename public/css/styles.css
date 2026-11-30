@@ -83,11 +83,11 @@ main { padding: 18px 0 72px; }
 .lede { font-size: 1.16rem; color: var(--muted); max-width: 40rem; }
 .hero { grid-template-columns: 1.05fr 0.95fr; align-items: center; gap: 42px; padding: 22px 0 8px; }
 .hero-actions, .form-actions, .inline-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
-.frame { background: white; padding: 10px; border: 1px solid var(--blue-line); box-shadow: var(--shadow); }
+.frame { margin: 0; background: white; padding: 10px; border: 1px solid var(--blue-line); box-shadow: var(--shadow); }
 .frame img { display: block; width: 100%; object-fit: cover; }
 .hero .frame img { aspect-ratio: 16 / 10; }
-.trust { grid-template-columns: repeat(4, 1fr); margin: 28px 0; padding: 0; list-style: none; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-.trust li { padding: 16px 12px; color: var(--navy); font-weight: 650; }
+.trust { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 28px; margin: 28px auto; padding: 0; list-style: none; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.trust li { padding: 16px 0; color: var(--navy); font-weight: 650; }
 .section { padding: 28px 0; }
 .section-head { display: flex; justify-content: space-between; gap: 18px; align-items: end; margin-bottom: 18px; }
 .card-grid { grid-template-columns: repeat(3, 1fr); }
@@ -181,9 +181,10 @@ canvas { width: 100%; height: 160px; background: white; border: 1px dashed var(-
 .two { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 22px; align-items: start; }
 
 @media (max-width: 900px) {
-  .hero, .split, .card-grid, .step-grid, .form-shell, .two, .photo-row, .trust, .topbar-inner {
+  .hero, .split, .card-grid, .step-grid, .form-shell, .two, .photo-row, .topbar-inner {
     grid-template-columns: 1fr;
   }
+  .trust { display: grid; grid-template-columns: 1fr 1fr; align-items: start; }
   .footer-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 22px 16px; }
   .footer-brand, .footer-grid > :last-child { grid-column: 1 / -1; }
   .footer-brand {

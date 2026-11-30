@@ -91,7 +91,7 @@ ${robots}
 <meta property="og:description" content="${meta.description}">
 <meta property="og:type" content="website">
 <link rel="icon" href="/assets/favicon.svg?v=5" type="image/svg+xml">
-<link rel="stylesheet" href="/css/styles.css?v=8">
+<link rel="stylesheet" href="/css/styles.css?v=10">
 </head>
 <body>
 ${header(meta.active || "")}
