@@ -14,7 +14,7 @@
   --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
   --sans: "Avenir Next", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
   --max: 1120px;
-  --header: 74px;
+  --header: 88px;
 }
 
 * { box-sizing: border-box; }
@@ -57,7 +57,7 @@ a { color: var(--blue); }
 }
 .header-row { grid-template-columns: auto 1fr; align-items: center; min-height: var(--header); }
 .brand { display: flex; gap: 12px; align-items: center; text-decoration: none; color: var(--navy); }
-.brand img { width: 46px; height: 46px; }
+.brand img { width: 69px; height: 69px; }
 .brand strong { display: block; font-family: var(--serif); font-size: 1.45rem; font-weight: 560; letter-spacing: -0.03em; line-height: 1; }
 .brand small { display: block; color: var(--accent); letter-spacing: 0.08em; text-transform: uppercase; font-size: 0.68rem; margin-top: 4px; }
 .nav-toggle {
@@ -188,7 +188,7 @@ canvas { width: 100%; height: 160px; background: white; border: 1px dashed var(-
   .footer-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 22px 16px; }
   .footer-brand, .footer-grid > :last-child { grid-column: 1 / -1; }
   .footer-brand {
-    display: grid; grid-template-columns: 46px minmax(0, 1fr); column-gap: 14px; align-items: center;
+    display: grid; grid-template-columns: 69px minmax(0, 1fr); column-gap: 14px; align-items: center;
   }
   .footer-brand h2 { margin: 0; }
   .footer-brand p { grid-column: 1 / -1; }
