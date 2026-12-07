@@ -77,6 +77,10 @@ a { color: var(--blue); }
 .btn:disabled { opacity: 0.6; cursor: wait; }
 .site-nav .btn { color: white; }
 .site-nav .btn-ghost { color: var(--navy); }
+.site-nav .nav-sign-out {
+  justify-self: start; background: none; border: 0; padding: 0; min-height: 0;
+  color: var(--ink); font: inherit; font-size: 0.98rem; cursor: pointer;
+}
 
 main { padding: 18px 0 72px; }
 .eyebrow { margin: 0 0 10px; color: var(--accent); letter-spacing: 0.16em; text-transform: uppercase; font-size: 0.75rem; font-weight: 700; }
@@ -127,7 +131,8 @@ main { padding: 18px 0 72px; }
 .site-footer a, .site-footer li { overflow-wrap: anywhere; }
 .legal-line { border-top: 1px solid rgba(255,255,255,0.14); margin-top: 22px; padding-top: 14px; color: #c5d4e4; font-size: 0.92rem; }
 .legal-links { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 0 0 12px; }
-.lang-note { color: #d5e6f8; }
+.auth-shell { width: min(520px, calc(100% - 36px)); margin: 48px auto 72px; }
+.code-once { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: 1.35rem; letter-spacing: 0.06em; color: var(--navy); }
 
 .notice, .secure-note {
   background: var(--blue-soft); border: 1px solid #c5d6ea; border-radius: 14px; padding: 12px 14px; margin: 0 0 14px;
@@ -155,6 +160,13 @@ label { display: grid; gap: 6px; font-size: 0.92rem; font-weight: 650; }
 input, select, textarea {
   width: 100%; font: inherit; color: var(--ink); background: white; border: 1px solid #c5d3e2;
   border-radius: 10px; padding: 10px 12px; min-height: 46px;
+}
+.password-field { position: relative; display: block; width: 100%; }
+.password-field input { padding-right: 72px; }
+.password-peek {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  border: 0; background: transparent; color: var(--accent); font: inherit;
+  font-size: 0.85rem; font-weight: 700; min-height: 32px; padding: 0 8px; cursor: pointer;
 }
 textarea { min-height: 110px; resize: vertical; }
 input[type="checkbox"], input[type="radio"] { width: 1.15rem; height: 1.15rem; min-height: 0; accent-color: var(--navy); margin-top: 3px; }

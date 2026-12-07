@@ -1,0 +1,45 @@
+<!--
+title: Office accounts | Tranquil, Inc.
+description: Create Tranquil staff accounts and one-time employment codes.
+active: forms
+robots: noindex
+scripts: js/admin.js js/auth-login.js
+-->
+<div class="wrap page-intro">
+  <p class="eyebrow">Administrator</p>
+  <h1>Accounts and employment codes</h1>
+  <p class="lede">Create a sign-in for each person who uses the clinical forms. Create a one-time code for each person applying for a job. A code is shown once, then only the office can see whether it is still waiting.</p>
+  <button class="btn btn-ghost btn-sm" type="button" data-sign-out>Sign out</button>
+</div>
+<section class="section wrap">
+  <h2>Staff and administrators</h2>
+  <form id="new-user" class="panel">
+    <div class="fields">
+      <label>Name <input name="name" required autocomplete="name"></label>
+      <label>Username <input name="username" required autocomplete="off" spellcheck="false"></label>
+      <label>Password <input name="password" type="password" required minlength="10" autocomplete="new-password"></label>
+      <label>Account type
+        <select name="role">
+          <option value="staff">Staff — clinical forms</option>
+          <option value="admin">Administrator</option>
+        </select>
+      </label>
+    </div>
+    <button class="btn" type="submit">Create account</button>
+    <p id="user-msg" role="status"></p>
+  </form>
+  <div id="user-list"></div>
+</section>
+<section class="section wrap">
+  <h2>Employment codes</h2>
+  <form id="new-code" class="panel">
+    <div class="fields">
+      <label>Who is this for <input name="label" required maxlength="80" autocomplete="off"></label>
+      <label>Days until it expires <input name="days" type="number" min="1" max="90" value="14" required></label>
+    </div>
+    <button class="btn" type="submit">Create a one-time code</button>
+    <p id="code-msg" role="status"></p>
+  </form>
+  <div id="new-code-result" class="notice" hidden></div>
+  <div id="code-list"></div>
+</section>

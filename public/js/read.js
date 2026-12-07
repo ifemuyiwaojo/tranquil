@@ -126,7 +126,7 @@
     const response = await fetch("/api/inbox", { credentials: "same-origin" });
     if (response.status === 401) {
       const message = document.createElement("p");
-      message.textContent = "Enter the staff access code to list the office inbox.";
+      message.textContent = "Sign in again to list the office inbox.";
       inboxList.appendChild(message);
       return;
     }
@@ -154,19 +154,11 @@
     });
   });
 
-  const login = document.getElementById("staff-login");
-  if (login) {
-    login.addEventListener("submit", async function (event) {
-      event.preventDefault();
-      const code = new FormData(login).get("code");
-      const response = await fetch("/api/staff/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "same-origin",
-        body: JSON.stringify({ code: code })
-      });
-      const msg = document.getElementById("login-msg");
-      msg.textContent = response.ok ? "Staff access is on for this browser." : "That code was not accepted.";
+  const signOut = document.getElementById("sign-out");
+  if (signOut) {
+    signOut.addEventListener("click", async function () {
+      await fetch("/api/staff/logout", { method: "POST", credentials: "same-origin" });
+      location.reload();
     });
   }
 })();

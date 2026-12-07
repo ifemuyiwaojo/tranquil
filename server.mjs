@@ -1,21 +1,25 @@
 import { createServer } from "node:http";
 import { createPublicKey, createPrivateKey, randomBytes, createHash, timingSafeEqual } from "node:crypto";
-import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, chmodSync, renameSync } from "node:fs";
 import { dirname, join, normalize, resolve, extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import net from "node:net";
 import tls from "node:tls";
+import { createAuth } from "./auth.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const publicDir = resolve(root, "public");
 const inboxDir = resolve(root, "secrets", "inbox");
+const auth = createAuth(root);
 const sessions = new Map();
+const sessionsPath = join(root, "secrets", "sessions.json");
+const CLINICAL_PAGES = new Set(["/assessment.html", "/supervisory.html", "/read.html", "/js/assessment.js"]);
 const hits = new Map();
 
 const FORMS = {
   contact: { title: "General message", staff: false },
   referral: { title: "Care referral", staff: false },
-  employment: { title: "Employment application", staff: false },
+  employment: { title: "Employment application", staff: false, apply: true },
   grievance: { title: "Client concern", staff: false },
   "assessment-ccsp-initial": { title: "CCSP initial nursing assessment", staff: true },
   "assessment-icwp-initial": { title: "ICWP initial nursing assessment", staff: true },
@@ -42,7 +46,6 @@ const config = {
   SMTP_PORT: "587",
   SMTP_USER: "",
   SMTP_PASS: "",
-  STAFF_ACCESS_CODE: "",
   HOST: "127.0.0.1",
   PORT: "8787",
   ...fileConfig
@@ -50,9 +53,7 @@ const config = {
 for (const key of Object.keys(config)) {
   if (process.env[key]) config[key] = process.env[key];
 }
-if (!config.STAFF_ACCESS_CODE && existsSync(join(root, "secrets", "staff-access-code.txt"))) {
-  config.STAFF_ACCESS_CODE = readFileSync(join(root, "secrets", "staff-access-code.txt"), "utf8").trim();
-}
+delete config.STAFF_ACCESS_CODE;
 
 function checkKeys() {
   const privatePath = join(root, "secrets", "tranquil-private.pem");
@@ -117,33 +118,156 @@ function send(res, status, body, type = "application/json; charset=utf-8", extra
     "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
     "Cross-Origin-Resource-Policy": "same-origin",
     "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'",
-    "Cache-Control": type.startsWith("image/") ? "public, max-age=86400" : "no-cache",
+    "Cache-Control": type.startsWith("image/") ? "public, max-age=86400" : "no-store",
     ...extra
   });
   res.end(payload);
 }
 
-function cookieValue(req) {
+function persistSessions() {
+  const kept = {};
+  for (const [token, session] of sessions) {
+    if (session.expiry > Date.now()) kept[token] = session;
+  }
+  mkdirSync(dirname(sessionsPath), { recursive: true, mode: 0o700 });
+  const tmp = sessionsPath + ".tmp";
+  writeFileSync(tmp, JSON.stringify({ sessions: kept }));
+  chmodSync(tmp, 0o600);
+  renameSync(tmp, sessionsPath);
+}
+
+function loadSessions() {
+  if (!existsSync(sessionsPath)) return;
+  try {
+    const parsed = JSON.parse(readFileSync(sessionsPath, "utf8"));
+    for (const [token, session] of Object.entries(parsed.sessions || {})) {
+      if (session && session.expiry > Date.now() && /^[a-f0-9]{64}$/.test(token)) sessions.set(token, session);
+    }
+  } catch (error) {
+    console.error("Could not read saved sign-ins: " + error.message);
+  }
+}
+
+function putSession(token, session) {
+  sessions.set(token, session);
+  persistSessions();
+}
+
+function dropSession(token) {
+  if (!token || !sessions.delete(token)) return;
+  persistSessions();
+}
+
+function cookieValue(req, name) {
   const raw = req.headers.cookie || "";
-  const match = raw.match(/(?:^|;\s*)tq_staff=([a-f0-9]+)/);
+  const match = raw.match(new RegExp("(?:^|;\\s*)" + name + "=([a-f0-9]+)"));
   return match ? match[1] : "";
 }
 
-function staffOk(req) {
-  const token = cookieValue(req);
-  const expiry = sessions.get(token);
-  if (!token || !expiry || expiry < Date.now()) {
-    sessions.delete(token);
-    return false;
+function readSession(token) {
+  const session = sessions.get(token);
+  if (!token || !session || session.expiry < Date.now()) {
+    dropSession(token);
+    return null;
   }
-  return true;
+  return session;
 }
 
-function setStaffCookie(req, res) {
+function staffSession(req) {
+  const session = readSession(cookieValue(req, "tq_staff"));
+  if (!session || session.kind !== "staff") return null;
+  const user = auth.userById(session.userId);
+  if (!user) {
+    dropSession(cookieValue(req, "tq_staff"));
+    return null;
+  }
+  return session;
+}
+
+function staffOk(req) {
+  return Boolean(staffSession(req));
+}
+
+function applySession(req) {
+  const session = readSession(cookieValue(req, "tq_apply"));
+  if (!session || session.kind !== "apply") return null;
+  const code = auth.verifyCodeById(session.codeId);
+  if (!code) {
+    dropSession(cookieValue(req, "tq_apply"));
+    return null;
+  }
+  return session;
+}
+
+function secureCookie(req) {
+  return req.headers["x-forwarded-proto"] === "https" ? "; Secure" : "";
+}
+
+function setSessionCookie(req, res, name, session, maxAge) {
   const token = randomBytes(32).toString("hex");
-  sessions.set(token, Date.now() + 12 * 60 * 60 * 1000);
-  const secure = req.headers["x-forwarded-proto"] === "https" ? "; Secure" : "";
-  res.setHeader("Set-Cookie", `tq_staff=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=43200${secure}`);
+  putSession(token, session);
+  res.setHeader("Set-Cookie", `${name}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${secureCookie(req)}`);
+}
+
+function sameOrigin(req) {
+  const origin = req.headers.origin;
+  const host = req.headers.host;
+  if (!origin) return true;
+  return origin === "http://" + host || origin === "https://" + host;
+}
+
+function loginDocument({ heading, lede, mode }) {
+  const fields = mode === "apply"
+    ? '<label>One-time code <input name="code" autocomplete="one-time-code" required></label>'
+    : '<label>Username <input name="username" autocomplete="username" required></label><label>Password <input name="password" type="password" autocomplete="current-password" required></label>';
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>${heading} | Tranquil, Inc.</title>
+<link rel="stylesheet" href="/css/styles.css?v=16">
+</head>
+<body>
+<main class="auth-shell">
+<p class="eyebrow">Tranquil, Inc.</p>
+<h1>${heading}</h1>
+<p class="lede">${lede}</p>
+<form id="auth-login" class="panel" data-mode="${mode}">
+${fields}
+<button class="btn" type="submit">${mode === "apply" ? "Open the application" : "Sign in"}</button>
+<p id="auth-msg" role="status"></p>
+</form>
+<p><a href="/">Back to the website</a></p>
+</main>
+<script src="/js/site.js?v=13"></script>
+<script src="/js/auth-login.js?v=13"></script>
+</body>
+</html>`;
+}
+
+function deniedDocument(message) {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Office only | Tranquil, Inc.</title>
+<link rel="stylesheet" href="/css/styles.css?v=16">
+</head>
+<body>
+<main class="auth-shell">
+<h1>Office only</h1>
+<p class="lede">${message}</p>
+<button class="btn btn-ghost" type="button" data-sign-out>Sign out</button>
+<p><a href="/">Back to the website</a></p>
+</main>
+<script src="/js/site.js?v=13"></script>
+<script src="/js/auth-login.js?v=13"></script>
+</body>
+</html>`;
 }
 
 function b64(value) {
@@ -345,8 +469,55 @@ const MIME = {
   ".ico": "image/x-icon"
 };
 
+function removeMarked(html, tag, attr) {
+  return html.replace(new RegExp(`<${tag}\\b[^>]*\\s${attr}\\b[^>]*>[\\s\\S]*?</${tag}>`, "gi"), "");
+}
+
 function serveStatic(req, res, url) {
   const pathname = decodeURIComponent(url.pathname);
+  if (CLINICAL_PAGES.has(pathname) && !staffSession(req)) {
+    const body = pathname.endsWith(".js")
+      ? "Sign in required."
+      : loginDocument({
+        heading: "Staff sign in",
+        lede: "Clinical forms open only for a Tranquil staff account.",
+        mode: "staff"
+      });
+    send(res, pathname.endsWith(".js") ? 401 : 200, body, pathname.endsWith(".js") ? "text/plain; charset=utf-8" : "text/html; charset=utf-8");
+    return;
+  }
+  if (pathname === "/apply.html" && !applySession(req)) {
+    send(res, 200, loginDocument({
+      heading: "Employment code",
+      lede: "Enter the one-time code Tranquil gave you. It opens this application once.",
+      mode: "apply"
+    }), "text/html; charset=utf-8");
+    return;
+  }
+  if (pathname === "/admin.html") {
+    const session = staffSession(req);
+    if (!session) {
+      send(res, 200, loginDocument({
+        heading: "Administrator sign in",
+        lede: "This page creates staff accounts and one-time employment codes.",
+        mode: "admin"
+      }), "text/html; charset=utf-8");
+      return;
+    }
+    if (session.role !== "admin") {
+      send(res, 200, deniedDocument("This page is for the administrator."), "text/html; charset=utf-8");
+      return;
+    }
+  }
+  if (pathname === "/login.html") {
+    const session = staffSession(req);
+    if (session) {
+      send(res, 302, "", "text/plain; charset=utf-8", {
+        Location: session.role === "admin" ? "/admin.html" : "/assessment.html"
+      });
+      return;
+    }
+  }
   const relative = pathname === "/" ? "/index.html" : pathname;
   const filePath = resolve(publicDir, "." + relative);
   if (filePath !== publicDir && !filePath.startsWith(publicDir + "/")) {
@@ -360,6 +531,14 @@ function serveStatic(req, res, url) {
     send(res, 404, missing, "text/html; charset=utf-8");
     return;
   }
+  if (pathname === "/forms.html") {
+    let html = readFileSync(target, "utf8");
+    html = staffSession(req)
+      ? removeMarked(html, "p", "data-staff-signin")
+      : removeMarked(html, "div", "data-staff-forms");
+    send(res, 200, html, "text/html; charset=utf-8");
+    return;
+  }
   send(res, 200, readFileSync(target), MIME[extname(target)] || "application/octet-stream");
 }
 
@@ -367,27 +546,120 @@ const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, "http://localhost");
     if (req.method === "GET" && url.pathname === "/api/staff/session") {
-      send(res, staffOk(req) ? 200 : 401, JSON.stringify({ ok: staffOk(req) }));
+      const session = staffSession(req);
+      send(res, session ? 200 : 401, JSON.stringify(session
+        ? { ok: true, role: session.role, name: session.name }
+        : { ok: false }));
       return;
     }
     if (req.method === "POST" && url.pathname === "/api/staff/login") {
+      if (!sameOrigin(req)) {
+        send(res, 403, JSON.stringify({ error: "Sign in from the Tranquil website." }));
+        return;
+      }
       if (limited(clientIp(req), "login", 8, 15 * 60 * 1000)) {
         send(res, 429, JSON.stringify({ error: "Too many attempts. Wait a few minutes." }));
         return;
       }
       const body = JSON.parse((await readBody(req, 4000)).toString("utf8") || "{}");
-      if (!config.STAFF_ACCESS_CODE || !sameSecret(body.code || "", config.STAFF_ACCESS_CODE)) {
-        send(res, 401, JSON.stringify({ error: "The staff code was not accepted." }));
+      const user = auth.verifyUser(body.username, body.password);
+      if (!user) {
+        send(res, 401, JSON.stringify({ error: "That username or password was not accepted." }));
         return;
       }
-      setStaffCookie(req, res);
+      setSessionCookie(req, res, "tq_staff", {
+        kind: "staff",
+        userId: user.id,
+        username: user.username,
+        role: user.role,
+        name: user.name,
+        expiry: Date.now() + 12 * 60 * 60 * 1000
+      }, 43200);
+      send(res, 200, JSON.stringify({ ok: true, role: user.role, name: user.name }));
+      return;
+    }
+    if (req.method === "POST" && url.pathname === "/api/apply/login") {
+      if (!sameOrigin(req)) {
+        send(res, 403, JSON.stringify({ error: "Open the application from the Tranquil website." }));
+        return;
+      }
+      if (limited(clientIp(req), "apply-login", 8, 15 * 60 * 1000)) {
+        send(res, 429, JSON.stringify({ error: "Too many attempts. Wait a few minutes." }));
+        return;
+      }
+      const body = JSON.parse((await readBody(req, 4000)).toString("utf8") || "{}");
+      const code = auth.verifyCode(body.code);
+      if (!code) {
+        send(res, 401, JSON.stringify({ error: "That code was not accepted, or it has already been used." }));
+        return;
+      }
+      const remaining = Math.max(60, Math.floor((Date.parse(code.expiresAt) - Date.now()) / 1000));
+      const maxAge = Math.min(remaining, 12 * 60 * 60);
+      setSessionCookie(req, res, "tq_apply", {
+        kind: "apply",
+        codeId: code.id,
+        expiry: Date.now() + maxAge * 1000
+      }, maxAge);
       send(res, 200, JSON.stringify({ ok: true }));
       return;
     }
     if (req.method === "POST" && url.pathname === "/api/staff/logout") {
-      sessions.delete(cookieValue(req));
-      res.setHeader("Set-Cookie", "tq_staff=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0");
+      dropSession(cookieValue(req, "tq_staff"));
+      dropSession(cookieValue(req, "tq_apply"));
+      res.setHeader("Set-Cookie", [
+        "tq_staff=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0",
+        "tq_apply=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0"
+      ]);
       send(res, 200, JSON.stringify({ ok: true }));
+      return;
+    }
+    if (url.pathname.startsWith("/api/admin/")) {
+      if (!sameOrigin(req)) {
+        send(res, 403, JSON.stringify({ error: "Use the Tranquil website for this." }));
+        return;
+      }
+      const session = staffSession(req);
+      if (!session) {
+        send(res, 401, JSON.stringify({ error: "Administrator sign-in is required." }));
+        return;
+      }
+      if (session.role !== "admin") {
+        send(res, 403, JSON.stringify({ error: "An administrator account is required." }));
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/admin/users") {
+        send(res, 200, JSON.stringify(auth.listUsers()));
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/admin/codes") {
+        send(res, 200, JSON.stringify(auth.listCodes()));
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/admin/users") {
+        const body = JSON.parse((await readBody(req, 4000)).toString("utf8") || "{}");
+        send(res, 200, JSON.stringify(auth.createUser(body)));
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/admin/password") {
+        const body = JSON.parse((await readBody(req, 4000)).toString("utf8") || "{}");
+        send(res, 200, JSON.stringify(auth.setPassword(body.id, body.password)));
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/admin/disabled") {
+        const body = JSON.parse((await readBody(req, 4000)).toString("utf8") || "{}");
+        send(res, 200, JSON.stringify(auth.setDisabled(body.id, Boolean(body.disabled), session.userId)));
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/admin/codes") {
+        const body = JSON.parse((await readBody(req, 4000)).toString("utf8") || "{}");
+        send(res, 200, JSON.stringify(auth.createEmploymentCode({
+          label: body.label,
+          days: Number(body.days),
+          createdBy: session.userId
+        })));
+        return;
+      }
+      send(res, 404, JSON.stringify({ error: "Unknown request." }));
       return;
     }
     if (req.method === "GET" && url.pathname === "/api/inbox") {
@@ -443,14 +715,33 @@ const server = createServer(async (req, res) => {
         return;
       }
       if (spec.staff && !staffOk(req)) {
-        send(res, 401, JSON.stringify({ error: "Staff access is required before this clinical form can be submitted." }));
+        send(res, 401, JSON.stringify({ error: "Sign in with a staff account before submitting this clinical form." }));
         return;
       }
-      const reference = await saveAndMaybeEmail({
-        form: body.form,
-        title: spec.title,
-        envelope: { v: 1, iv: body.iv, ek: body.ek, ct: body.ct }
-      });
+      const application = spec.apply ? applySession(req) : null;
+      if (spec.apply && !application) {
+        send(res, 401, JSON.stringify({ error: "Enter the one-time employment code from Tranquil before submitting." }));
+        return;
+      }
+      if (application && !auth.burnCode(application.codeId)) {
+        send(res, 409, JSON.stringify({ error: "That employment code was already used." }));
+        return;
+      }
+      let reference;
+      try {
+        reference = await saveAndMaybeEmail({
+          form: body.form,
+          title: spec.title,
+          envelope: { v: 1, iv: body.iv, ek: body.ek, ct: body.ct }
+        });
+      } catch (error) {
+        if (application) auth.restoreCode(application.codeId);
+        throw error;
+      }
+      if (application) {
+        dropSession(cookieValue(req, "tq_apply"));
+        res.setHeader("Set-Cookie", "tq_apply=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0");
+      }
       send(res, 200, JSON.stringify({ ok: true, reference }));
       return;
     }
@@ -461,14 +752,19 @@ const server = createServer(async (req, res) => {
     send(res, 405, "Method not allowed", "text/plain; charset=utf-8");
   } catch (error) {
     const status = error.status || 400;
-    send(res, status, JSON.stringify({ error: status === 413 ? error.message : "The request could not be completed." }));
+    send(res, status, JSON.stringify({ error: error.public || status === 413 ? error.message : "The request could not be completed." }));
   }
 });
 
 checkKeys();
+loadSessions();
 mkdirSync(inboxDir, { recursive: true, mode: 0o700 });
+const adminBoot = auth.bootstrap();
 server.listen(Number(config.PORT), config.HOST, () => {
   console.log("Tranquil, Inc.  http://" + (config.HOST === "0.0.0.0" ? "localhost" : config.HOST) + ":" + config.PORT);
+  if (adminBoot.created && adminBoot.generated) console.log("First admin password written to secrets/admin-password.txt");
+  else if (adminBoot.created) console.log("Administrator account created from secrets/admin-password.txt");
+  console.log("Accounts         http://" + (config.HOST === "0.0.0.0" ? "localhost" : config.HOST) + ":" + config.PORT + "/admin.html");
   console.log("Intake mailbox  " + config.INTAKE_EMAIL);
   console.log(config.SMTP_USER ? "Email           SMTP is configured" : "Email           not configured — encrypted copies stay in secrets/inbox");
 });

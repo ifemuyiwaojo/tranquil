@@ -291,23 +291,23 @@
     gate.id = "staff-gate";
     gate.className = "notice";
     gate.hidden = true;
-    gate.innerHTML = '<p><strong>Staff access is required to submit this clinical form.</strong> You can fill it in first. The code is not a password for client records. Records stay encrypted.</p><form id="staff-login"><label>Staff access code <input name="code" type="password" autocomplete="current-password" required></label><button class="btn btn-sm" type="submit">Unlock submission</button><span class="gate-msg" role="status"></span></form>';
+    gate.innerHTML = '<p><strong>Sign in to submit this clinical form.</strong> The sign-in is not a key for client records. Records stay encrypted.</p><form id="staff-login"><label>Username <input name="username" autocomplete="username" required></label><label>Password <input name="password" type="password" autocomplete="current-password" required></label><button class="btn btn-sm" type="submit">Sign in</button><span class="gate-msg" role="status"></span></form>';
     (form.closest(".form-shell") || form).before(gate);
     gate.querySelector("#staff-login").addEventListener("submit", async function (event) {
       event.preventDefault();
       const msg = gate.querySelector(".gate-msg");
       msg.textContent = "Checking…";
-      const code = new FormData(event.currentTarget).get("code");
+      const data = new FormData(event.currentTarget);
       let response;
       try {
         response = await fetch("/api/staff/login", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           credentials: "same-origin",
-          body: JSON.stringify({ code: code })
+          body: JSON.stringify({ username: data.get("username"), password: data.get("password") })
         });
       } catch (error) {
-        msg.textContent = "This preview does not accept staff codes. Call (678) 290-0070.";
+        msg.textContent = "This preview does not accept staff sign-in. Call (678) 290-0070.";
         return;
       }
       if (response.ok) {
@@ -315,9 +315,10 @@
         msg.textContent = "";
         form.dataset.staffOk = "yes";
       } else if (response.status === 404) {
-        msg.textContent = "This preview does not accept staff codes. Call (678) 290-0070.";
+        msg.textContent = "This preview does not accept staff sign-in. Call (678) 290-0070.";
       } else {
-        msg.textContent = "That code was not accepted.";
+        const payload = await response.json().catch(function () { return {}; });
+        msg.textContent = payload.error || "That sign-in was not accepted.";
       }
     });
     return gate;
@@ -368,7 +369,22 @@
     form.querySelectorAll("[data-kind=signature] canvas").forEach(setupPad);
     bindJobs(form);
     bindDraft(form);
-    if (form.dataset.staff === "yes") refreshStaff(form);
+    if (form.dataset.staff === "yes") {
+      refreshStaff(form);
+      const actions = form.querySelector(".form-actions");
+      if (actions && !actions.querySelector("[data-sign-out]")) {
+        const out = document.createElement("button");
+        out.type = "button";
+        out.className = "btn btn-ghost";
+        out.setAttribute("data-sign-out", "");
+        out.textContent = "Sign out";
+        out.addEventListener("click", async function () {
+          await fetch("/api/staff/logout", { method: "POST", credentials: "same-origin" });
+          location.reload();
+        });
+        actions.append(out);
+      }
+    }
 
     const print = form.querySelector("[data-print]");
     if (print) print.addEventListener("click", function () { window.print(); });
@@ -398,7 +414,7 @@
       if (form.dataset.staff === "yes" && form.dataset.staffOk !== "yes") {
         const ok = await refreshStaff(form);
         if (!ok) {
-          status.textContent = "Enter the staff access code to submit this clinical form.";
+          status.textContent = "Sign in with a staff account to submit this clinical form.";
           status.classList.add("is-error");
           document.getElementById("staff-gate")?.scrollIntoView({ behavior: "smooth" });
           return;

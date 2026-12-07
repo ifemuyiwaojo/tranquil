@@ -1,0 +1,18 @@
+<!--
+title: Sign in | Tranquil, Inc.
+description: Staff sign-in for Tranquil clinical forms and office accounts.
+active: login
+robots: noindex
+scripts: js/auth-login.js
+-->
+<div class="auth-shell">
+  <p class="eyebrow">Staff</p>
+  <h1>Sign in</h1>
+  <p class="lede">Clinical forms open for a Tranquil staff account. An administrator reaches accounts and employment codes after signing in.</p>
+  <form id="auth-login" class="panel" data-mode="staff" data-next="role">
+    <label>Username <input name="username" autocomplete="username" required></label>
+    <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+    <button class="btn" type="submit">Sign in</button>
+    <p id="auth-msg" role="status"></p>
+  </form>
+</div>

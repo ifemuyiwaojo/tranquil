@@ -19,14 +19,10 @@ scripts: js/crypto.js js/read.js
     <button class="btn btn-ghost btn-sm" id="forget-key" type="button">Forget key</button>
   </section>
   <section class="panel">
-    <h2>2. Staff access for the inbox</h2>
-    <p>The code lets this browser list encrypted submissions. It does not decrypt them.</p>
-    <form id="staff-login">
-      <label>Staff access code<input name="code" type="password" autocomplete="current-password" required></label>
-      <button class="btn btn-sm" type="submit">Unlock the inbox</button>
-      <p id="login-msg" role="status"></p>
-    </form>
+    <h2>2. Waiting submissions</h2>
+    <p>You are signed in. This lists encrypted submissions. It does not decrypt them.</p>
     <button class="btn" id="load-inbox" type="button">Show waiting submissions</button>
+    <button class="btn btn-ghost" id="sign-out" type="button">Sign out</button>
     <div id="inbox-list"></div>
     <h2>Or open an email attachment</h2>
     <label>Submission file<input id="pack-file" type="file" accept="application/json,.json"></label>
